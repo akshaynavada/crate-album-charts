@@ -177,7 +177,7 @@ export function resolveTheme(input: CrateTheme | undefined): ResolvedTheme {
   const grain = t.grain ?? p.grain ?? false;
   const list = { ...DEFAULT_LIST, ...(t.list ?? {}) } as ListSettings;
   const coverSize = t.coverSize ?? "md";
-  const hoverPlay = t.hoverPlay ?? true;
+  const hoverPlay = t.hoverPlay ?? false; // shared pages start muted unless the creator turns it on
   const onAccent = contrast("#0b0b0c", accent) >= contrast("#fafaf7", accent) ? "#0b0b0c" : "#fafaf7";
   const d = FONTS[displayFont], b = FONTS[bodyFont];
   const style = {

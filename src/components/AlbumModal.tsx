@@ -85,11 +85,23 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
     return () => clearTimeout(t);
   }, [open, many]);
 
+  // Phones don't start the pick when the window opens; tapping the cover does.
+  const [touchOnly] = useState(() => typeof window !== "undefined" && window.matchMedia("(hover: none)").matches);
+  const [ytStarted, setYtStarted] = useState(false);
+  useEffect(() => setYtStarted(false), [cell?.album.id, index]);
+
   if (!cell) return null;
   const hooked = cell.track;
   // The hooked song shares the grid cell's key so a clip started by hovering keeps playing in here.
   const keyFor = (id: number | string) => (hooked && id === hooked.id ? `cell-${index}` : `trk-${id}`);
   const links = albumLinks(cell.album, details);
+  const tapToPlay = touchOnly && !!hooked && (hasFullPlayer(hooked) ? !ytStarted : canPlay(hooked));
+  const coverPlaying = !!hooked && player.playing === keyFor(hooked.id);
+  const playFromCover = () => {
+    if (!hooked) return;
+    if (hasFullPlayer(hooked)) setYtStarted(true);
+    else player.play(keyFor(hooked.id), hooked);
+  };
   const fff = splitFff(cell.fff);
 
   return (
@@ -103,6 +115,14 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
           style={dragX ? { transform: `translateX(${dragX}px)`, opacity: Math.max(0.4, 1 - Math.abs(dragX) / 500) } : undefined}>
           <div className="relative">
             <img src={cell.album.art} alt={`${cell.album.name} by ${cell.album.artist}`} className="aspect-square w-full object-cover sm:rounded-t-lg md:h-full md:rounded-l-lg md:rounded-tr-none" />
+            {tapToPlay && (
+              <button onClick={playFromCover} aria-label={coverPlaying ? `Pause ${hooked!.name}` : `Play ${hooked!.name}`}
+                className="absolute inset-0 grid place-items-center">
+                <span className="grid h-16 w-16 place-items-center rounded-full bg-black/50 text-white backdrop-blur-sm">
+                  {coverPlaying ? <Pause className="h-7 w-7 fill-current" /> : <Play className="ml-1 h-7 w-7 fill-current" />}
+                </span>
+              </button>
+            )}
             {many && (
               <>
                 {/* Big arrows on the cover: tap targets on phones, and a visual cue that there's more to swipe through. */}
@@ -182,7 +202,7 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
                 <h3 className="mb-2 flex items-baseline justify-between gap-2 text-xs uppercase tracking-widest text-muted-foreground">
                   The pick<span className="truncate normal-case tracking-normal text-foreground">{hooked.name}</span>
                 </h3>
-                <FullSongPlayer track={hooked} autoplay />
+                <FullSongPlayer track={hooked} autoplay={!touchOnly || ytStarted} />
               </div>
             )}
 

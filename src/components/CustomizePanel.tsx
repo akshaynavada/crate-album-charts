@@ -158,7 +158,7 @@ export function CustomizePanel(p: Props) {
 
           <Section title="Shared page">
             <Row label="Audio on hover (desktop)">
-              <Chips value={resolved.hoverPlay ? "on" : "off"} options={[["on", "On"], ["off", "Off"]]} onChange={(v) => set({ hoverPlay: v === "on" ? undefined : false })} />
+              <Chips value={resolved.hoverPlay ? "on" : "off"} options={[["on", "On"], ["off", "Off"]]} onChange={(v) => set({ hoverPlay: v === "on" ? true : undefined })} />
             </Row>
             <p className="text-xs text-muted-foreground">Starts a song's clip when a visitor's mouse rests on its cover. Visitors get an Audio On/Off switch to change it.</p>
           </Section>

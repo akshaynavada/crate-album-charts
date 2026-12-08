@@ -98,13 +98,15 @@ function SharedChart() {
     if (openRef.current !== null) return; // opening the modal covers the cell; keep the clip going
     if (player.playing === cellKey(i)) player.stop();
   };
-  // Clicking or tapping an album opens its window and plays the picked song (a click counts as the
-  // gesture browsers need before playing sound). Next / previous move through the picks the same way.
+  // Clicking an album opens its window and plays the picked song (a click counts as the gesture browsers
+  // need before playing sound). Next / previous move through the picks the same way. On phones a tap only
+  // opens the window; tapping the cover in there starts the song.
   const openAlbum = async (i: number) => {
     const c = cells[i];
     if (!c) return;
     setOpen(i);
     const t = c.track;
+    if (window.matchMedia("(hover: none)").matches) { if (player.playing !== cellKey(i)) player.stop(); return; }
     // Picks with a full-song player (YouTube / Bandcamp) play in the window instead of the preview clip.
     if (hasFullPlayer(t)) { player.stop(); return; }
     if (t && canPlay(t) && player.playing !== cellKey(i)) {
@@ -162,7 +164,6 @@ function SharedChart() {
                   {c && (
                     <>
                       <img src={c.album.art} alt="" className={`crate-cover h-full w-full object-cover transition duration-300 ${isPlaying ? "scale-105" : ""}`} />
-                      {c.track && !isPlaying && <span aria-hidden className="crate-playhint pointer-events-none absolute left-1/2 top-1/2 z-[2] grid aspect-square w-[17%] min-w-6 max-w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/20 text-white/80 ring-1 ring-white/20 backdrop-blur-[1px] transition-opacity [@media(hover:hover)]:group-hover:opacity-0"><Play className="ml-[8%] h-[45%] w-[45%] fill-current" /></span>}
                       <div className={`crate-overlay absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-background/90 via-background/30 to-transparent p-2 transition ${isPlaying ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}>
                         <div className="flex items-end gap-2">
                           {c.track && (isPlaying ? (
