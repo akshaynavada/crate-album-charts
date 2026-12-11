@@ -40,15 +40,14 @@ import { BrandIcon } from "@/components/BrandIcon";
 import { SavedChartsDialog } from "@/components/SavedChartsDialog";
 import { loadSavedCharts, removeSavedChart, upsertSavedChart, type SavedChartEntry } from "@/lib/saved-charts";
 const SHARE = "crate-share-v1";
-const PUBLIC_ORIGIN = "https://crate-album-charts.lovable.app";
+const PUBLIC_ORIGIN = ((import.meta.env["VITE_PUBLIC_ORIGIN"] as string | undefined) ?? "").replace(/\/+$/, "");
 /**
- * Share links must point at the public site: Lovable's editor preview (id-preview--…) is login-gated and
- * localhost only works on this machine. A custom domain or the published site keeps its own origin.
+ * Use the current site origin for share links; on localhost, fall back to VITE_PUBLIC_ORIGIN if set.
  */
 const shareOrigin = () => {
   const h = window.location.hostname;
-  const isPreview = h.startsWith("id-preview--") || h.endsWith(".lovableproject.com") || h === "localhost" || h === "127.0.0.1";
-  return isPreview ? PUBLIC_ORIGIN : window.location.origin;
+  const isLocal = h === "localhost" || h === "127.0.0.1";
+  return isLocal && PUBLIC_ORIGIN ? PUBLIC_ORIGIN : window.location.origin;
 };
 
 const STORE = "crate-chart-v1";
