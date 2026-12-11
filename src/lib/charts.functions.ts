@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type postgres from "postgres";
 import { z } from "zod";
 import { themeSchema } from "@/lib/theme";
 
@@ -16,28 +17,44 @@ const dataSchema = z.object({
 export const createChart = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ data: dataSchema }).parse(d))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: row, error } = await supabaseAdmin.from("charts").insert({ data: data.data }).select("id, edit_token").single();
-    if (error) throw new Error(error.message);
+    const { getDb } = await import("@/lib/db.server");
+    const sql = getDb();
+    const rows = await sql<{ id: string; edit_token: string }[]>`
+      INSERT INTO public.charts (data)
+      VALUES (${sql.json(data.data as postgres.JSONValue)})
+      RETURNING id, edit_token
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Failed to create chart");
     return { id: row.id, token: row.edit_token };
   });
 
 export const saveChart = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), token: z.string().uuid(), data: dataSchema }).parse(d))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: rows, error } = await supabaseAdmin.from("charts")
-      .update({ data: data.data, updated_at: new Date().toISOString() })
-      .eq("id", data.id).eq("edit_token", data.token).select("id");
-    if (error) throw new Error(error.message);
-    return { ok: (rows?.length ?? 0) > 0 };
+    const { getDb } = await import("@/lib/db.server");
+    const sql = getDb();
+    const rows = await sql<{ id: string }[]>`
+      UPDATE public.charts
+      SET data = ${sql.json(data.data as postgres.JSONValue)}, updated_at = now()
+      WHERE id = ${data.id}::uuid AND edit_token = ${data.token}::uuid
+      RETURNING id
+    `;
+    return { ok: rows.length > 0 };
   });
 
 export const getChart = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: row } = await supabaseAdmin.from("charts").select("data").eq("id", data.id).maybeSingle();
+    const { getDb } = await import("@/lib/db.server");
+    const sql = getDb();
+    const rows = await sql<{ data: unknown }[]>`
+      SELECT data
+      FROM public.charts
+      WHERE id = ${data.id}::uuid
+      LIMIT 1
+    `;
+    const row = rows[0];
     return row ? (row.data as any) : null;
   });
 
@@ -45,7 +62,14 @@ export const getChart = createServerFn({ method: "GET" })
 export const openChartForEdit = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), token: z.string().uuid() }).parse(d))
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: row } = await supabaseAdmin.from("charts").select("data").eq("id", data.id).eq("edit_token", data.token).maybeSingle();
+    const { getDb } = await import("@/lib/db.server");
+    const sql = getDb();
+    const rows = await sql<{ data: unknown }[]>`
+      SELECT data
+      FROM public.charts
+      WHERE id = ${data.id}::uuid AND edit_token = ${data.token}::uuid
+      LIMIT 1
+    `;
+    const row = rows[0];
     return row ? (row.data as any) : null;
   });
