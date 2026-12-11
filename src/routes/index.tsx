@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Cloud, CloudCheck, CloudOff, Plus, Search, Play, Pause, Disc3, Share2, Check, SlidersHorizontal, Pencil, Trash2, Image as ImageIcon } from "lucide-react";
+import { Bookmark, Cloud, CloudOff, FolderOpen, Plus, Search, Play, Pause, Disc3, Share2, Check, SlidersHorizontal, Pencil, Trash2, Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePlayer } from "@/lib/use-player";
 import { fetchAlbum, findAlbumOn, normTitle, splitFff, type AlbumTrack } from "@/lib/itunes";
@@ -37,6 +37,8 @@ import { ThemeScope } from "@/components/ThemeScope";
 import { CustomizePanel } from "@/components/CustomizePanel";
 import { RankList } from "@/components/RankList";
 import { BrandIcon } from "@/components/BrandIcon";
+import { SavedChartsDialog } from "@/components/SavedChartsDialog";
+import { loadSavedCharts, removeSavedChart, upsertSavedChart, type SavedChartEntry } from "@/lib/saved-charts";
 const SHARE = "crate-share-v1";
 const PUBLIC_ORIGIN = "https://crate-album-charts.lovable.app";
 /**
@@ -67,6 +69,8 @@ function Index() {
   const [showNames, setShowNames] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [shareInfo, setShareInfo] = useState<{ id: string; token: string } | null>(null);
+  const [savedCharts, setSavedCharts] = useState<SavedChartEntry[]>([]);
+  const [savedChartsOpen, setSavedChartsOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Album[]>([]);
@@ -86,7 +90,21 @@ function Index() {
   useEffect(() => {
     try {
       const d = JSON.parse(localStorage.getItem(STORE) || "null");
-      setShareInfo(JSON.parse(localStorage.getItem(SHARE) || "null"));
+      const storedShare = JSON.parse(localStorage.getItem(SHARE) || "null");
+      setShareInfo(storedShare);
+      let initialSaved = loadSavedCharts();
+      if (storedShare?.id && storedShare?.token && !initialSaved.some((c) => c.id === storedShare.id)) {
+        const storedCells = Array.isArray(d?.cells) ? d.cells.filter((c: Cell) => Boolean(c)) : [];
+        initialSaved = upsertSavedChart({
+          id: storedShare.id,
+          token: storedShare.token,
+          title: typeof d?.title === "string" ? d.title : "",
+          albumCount: storedCells.length,
+          covers: storedCells.slice(0, 4).map((c: NonNullable<Cell>) => c.album.art),
+          updatedAt: Date.now(),
+        });
+      }
+      setSavedCharts(initialSaved);
       const s = localStorage.getItem(SEARCH_IN);
       if (s === "auto" || s === "apple" || s === "deezer") setSearchIn(s);
       if (d) applyChart(d);
@@ -96,16 +114,11 @@ function Index() {
     const link = readEditLink(window.location.hash);
     if (link) {
       history.replaceState(null, "", window.location.pathname); // keep the key out of the address bar
-      const current = JSON.parse(localStorage.getItem(SHARE) || "null");
-      if (current?.id !== link.id && current && !confirm("Open the chart from this link? It replaces the chart in this browser (that one stays saved at its own edit link).")) return;
-      openingLink.current = true;
-      openChartForEdit({ data: link }).then((d) => {
-        if (!d) { alert("That edit link didn't work. It may be mistyped, or the chart was removed."); return; }
-        applyChart(d);
-        localStorage.setItem(SHARE, JSON.stringify(link)); setShareInfo(link);
-      }).catch(() => alert("Couldn't open that edit link. Check your connection and try again."))
-        .finally(() => { openingLink.current = false; });
+      loadChartFromEditLink(link).then((ok) => {
+        if (!ok) alert("That edit link didn't work. It may be mistyped, or the chart was removed.");
+      }).catch(() => alert("Couldn't open that edit link. Check your connection and try again."));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   function applyChart(d: any) {
     setTitle(d.title ?? ""); setCount(chartCount(d)); setCells([...d.cells, ...Array(100).fill(null)].slice(0, 100));
@@ -185,6 +198,58 @@ function Index() {
   }, [loaded, shareInfo, hasAlbum]);
   const [editLinkOpen, setEditLinkOpen] = useState(false);
   useBackToClose(editLinkOpen, () => setEditLinkOpen(false));
+  useBackToClose(savedChartsOpen, () => setSavedChartsOpen(false));
+
+  // Keep the active chart synced in this browser's My Charts list.
+  useEffect(() => {
+    if (!loaded || !shareInfo) return;
+    const activeCells = cells.slice(0, count).filter((c): c is NonNullable<Cell> => Boolean(c));
+    setSavedCharts(
+      upsertSavedChart({
+        id: shareInfo.id,
+        token: shareInfo.token,
+        title,
+        albumCount: activeCells.length,
+        covers: activeCells.slice(0, 4).map((c) => c.album.art),
+        updatedAt: Date.now(),
+      }),
+    );
+  }, [loaded, shareInfo, title, count, cells]);
+
+  async function loadChartFromEditLink(link: { id: string; token: string }): Promise<boolean> {
+    openingLink.current = true;
+    try {
+      const d = await openChartForEdit({ data: link });
+      if (!d) return false;
+      stop();
+      applyChart(d);
+      localStorage.setItem(SHARE, JSON.stringify(link));
+      setShareInfo(link);
+      setSaveFailed(false);
+      return true;
+    } finally {
+      openingLink.current = false;
+    }
+  }
+
+  function startNewChart() {
+    stop();
+    setTitle("My Top Albums");
+    setCount(10);
+    setCells(Array(100).fill(null));
+    setSelected(0);
+    setShowNames(true);
+    setTheme(DEFAULT_THEME);
+    setShareInfo(null);
+    setSaveFailed(false);
+    try {
+      localStorage.removeItem(SHARE);
+    } catch {}
+  }
+
+  function handleRemoveSavedChart(id: string) {
+    setSavedCharts(removeSavedChart(id));
+  }
 
   const [copied, setCopied] = useState(false);
   const share = async () => {
@@ -349,10 +414,25 @@ function Index() {
   return (
     // On wide screens, make room for the Customize pane so the live preview stays visible.
     <div className={`min-h-screen transition-[padding] duration-300 ${customizing ? "lg:pr-[24rem]" : ""}`}>
-      <header className="mx-auto flex max-w-[2000px] items-center gap-3 px-4 pt-5 md:px-6 md:pt-8 2xl:px-10">
-        <Disc3 className="h-7 w-7 text-primary" />
-        <span className="font-display text-3xl italic">Crate</span>
-        <span className="ml-2 hidden text-sm text-muted-foreground sm:inline">album charts that sound like you</span>
+      <header className="mx-auto flex max-w-[2000px] items-center justify-between gap-3 px-4 pt-5 md:px-6 md:pt-8 2xl:px-10">
+        <div className="flex items-center gap-3">
+          <Disc3 className="h-7 w-7 text-primary" />
+          <span className="font-display text-3xl italic">Crate</span>
+          <span className="ml-2 hidden text-sm text-muted-foreground sm:inline">album charts that sound like you</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSavedChartsOpen(true)}
+          className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3.5 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+        >
+          <FolderOpen className="h-4 w-4" />
+          <span>My Charts</span>
+          {savedCharts.length > 0 && (
+            <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              {savedCharts.length}
+            </span>
+          )}
+        </button>
       </header>
 
       <main className="mx-auto grid max-w-[2000px] gap-4 px-4 py-4 md:gap-6 md:px-6 md:py-6 2xl:px-10 lg:grid-cols-[300px_1fr]">
@@ -413,12 +493,12 @@ function Index() {
                 className="flex items-center gap-2 rounded-full border border-border bg-card/70 px-2.5 py-2 text-sm hover:bg-muted sm:px-3">
                 <SlidersHorizontal className="h-4 w-4" /><span className="hidden sm:inline">Customize layout & theme</span><span className="sm:hidden">Customize</span>
               </button>
-              {/* Save status; opens the private link for continuing on another device. */}
+              {/* Save status; opens the private link for bookmarking or continuing on another device. */}
               {(shareInfo || hasAlbum) && (
                 <button onClick={() => (shareInfo ? setEditLinkOpen(true) : saveFailed ? retrySave() : undefined)} disabled={!shareInfo && !saveFailed}
-                  title={shareInfo ? "Saved automatically. Click to continue on another device." : saveFailed ? "Couldn't save online. Click to try again." : "Saving…"}
+                  title={shareInfo ? "Auto-saved. Click to get your private edit link to bookmark or open on another device." : saveFailed ? "Couldn't save online. Click to try again." : "Saving…"}
                   className="flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-3 py-2 text-sm hover:bg-muted disabled:opacity-60">
-                  {shareInfo ? <><CloudCheck className="h-4 w-4" /><span className="max-sm:sr-only">Saved</span></> : saveFailed ? <><CloudOff className="h-4 w-4" />Retry save</> : <><Cloud className="h-4 w-4 animate-pulse" />Saving…</>}
+                  {shareInfo ? <><Bookmark className="h-4 w-4" /><span className="hidden sm:inline">Save edit link</span><span className="sm:hidden">Save</span></> : saveFailed ? <><CloudOff className="h-4 w-4" />Retry save</> : <><Cloud className="h-4 w-4 animate-pulse" />Saving…</>}
                 </button>
               )}
               {hasAlbum && (
@@ -498,7 +578,17 @@ function Index() {
           <p className="mt-1 truncate rounded bg-background/90 px-1.5 py-0.5 text-center text-[11px] font-medium shadow">#{touchDrag.from + 1} → {touchDrag.over !== null && touchDrag.over !== touchDrag.from ? `#${touchDrag.over + 1}` : "…"}</p>
         </div>
       )}
-      <EditLinkDialog open={editLinkOpen} onOpenChange={setEditLinkOpen} url={shareInfo ? editLinkFor(shareOrigin(), shareInfo) : ""} />
+      <EditLinkDialog open={editLinkOpen} onOpenChange={setEditLinkOpen} url={shareInfo ? editLinkFor(shareOrigin(), shareInfo) : ""} title={title} />
+      <SavedChartsDialog
+        open={savedChartsOpen}
+        onOpenChange={setSavedChartsOpen}
+        charts={savedCharts}
+        activeId={shareInfo?.id ?? null}
+        origin={typeof window !== "undefined" ? shareOrigin() : PUBLIC_ORIGIN}
+        onOpenChart={loadChartFromEditLink}
+        onNewChart={startNewChart}
+        onRemoveChart={handleRemoveSavedChart}
+      />
       <CustomizePanel open={customizing} onOpenChange={setCustomizing} theme={theme} setTheme={setTheme} resolved={resolved}
         covers={filled.map((x) => x.c!.album.art)} count={count} setCount={setCount} focusCount={focusCount}
         showNames={showNames} setShowNames={setShowNames} onClear={clearChart} title={title} setTitle={setTitle} />
@@ -730,7 +820,7 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
             <div className="space-y-3 border-t border-border pt-4">
               <label className="block text-sm">
                 <span className="text-xs uppercase tracking-widest text-muted-foreground">Description <span className="normal-case tracking-normal">(optional)</span></span>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={280} rows={5} placeholder="A few words about this album…"
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={5} placeholder="A few words about this album…"
                   className="mt-2 min-h-32 w-full resize-y rounded-lg border border-input bg-background px-3 py-2 outline-none focus:ring-2 focus:ring-ring" />
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
