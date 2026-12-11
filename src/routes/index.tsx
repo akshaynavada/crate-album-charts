@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Cloud, CloudOff, FolderOpen, Loader2, Plus, Search, Play, Pause, Disc3, Share2, Check, SlidersHorizontal, Pencil, Trash2, Image as ImageIcon } from "lucide-react";
+import { Bookmark, Cloud, CloudOff, FolderOpen, Loader2, Plus, Search, Play, Pause, Disc3, Share2, SlidersHorizontal, Pencil, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePlayer, type Playable } from "@/lib/use-player";
 import { fetchAlbum, findAlbumOn, normTitle, splitFff, type AlbumTrack } from "@/lib/itunes";
@@ -11,7 +11,7 @@ import { findBandcampAlbum, getBandcampRelease, type BandcampRelease } from "@/l
 import { FullSongPlayer, youTubeId } from "@/components/FullSongPlayer";
 import { refreshStreams, rememberStreams } from "@/lib/bandcamp-streams";
 import { ListenBar } from "@/components/ListenBar";
-import { ChartImageDialog } from "@/components/ChartImageDialog";
+import { ShareDialog } from "@/components/ShareDialog";
 import { useBackToClose } from "@/lib/use-back-to-close";
 
 export const Route = createFileRoute("/")({
@@ -73,7 +73,7 @@ function Index() {
   shareInfoRef.current = shareInfo;
   const [savedCharts, setSavedCharts] = useState<SavedChartEntry[]>([]);
   const [savedChartsOpen, setSavedChartsOpen] = useState(false);
-  const [imageOpen, setImageOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Album[]>([]);
   const [searching, setSearching] = useState(false);
@@ -275,16 +275,12 @@ function Index() {
     setSavedCharts(removeSavedChart(id));
   }
 
-  const [copied, setCopied] = useState(false);
-  const share = async () => {
+  const prepareShareLink = async () => {
     const data = chartData();
     const hadInfo = !!shareInfo;
     const info = await ensureSaved();
     if (hadInfo) await saveChart({ data: { ...info, data } });
-    const url = `${shareOrigin()}/c/${info.id}`;
-    if (navigator.share) { try { await navigator.share({ title: title || "My album chart", url }); return; } catch {} }
-    await navigator.clipboard.writeText(url);
-    setCopied(true); setTimeout(() => setCopied(false), 2000);
+    return `${shareOrigin()}/c/${info.id}`;
   };
 
   const total = count;
@@ -525,14 +521,8 @@ function Index() {
                   {shareInfo ? <><Bookmark className="h-4 w-4" /><span className="hidden sm:inline">Save edit link</span><span className="sm:hidden">Save</span></> : saveFailed ? <><CloudOff className="h-4 w-4" />Retry save</> : <><Cloud className="h-4 w-4 animate-pulse" />Saving…</>}
                 </button>
               )}
-              {hasAlbum && (
-                <button onClick={() => setImageOpen(true)} aria-label="Share image" title="Make an image of this chart to post anywhere"
-                  className="flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-2 text-sm hover:bg-muted">
-                  <ImageIcon className="h-4 w-4" /><span className="hidden sm:inline">Share image</span>
-                </button>
-              )}
-              <button onClick={share} className="flex items-center gap-2 rounded-full bg-primary px-3 py-2 sm:px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-                {copied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}{copied ? "Link copied" : "Share"}
+              <button onClick={() => setShareOpen(true)} className="flex items-center gap-2 rounded-full bg-primary px-3 py-2 sm:px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+                <Share2 className="h-4 w-4" />Share
               </button>
             </div>
           </div>
@@ -591,8 +581,16 @@ function Index() {
             )}
           </div>
           <ListenBar cells={cells.slice(0, total)} title={title} />
-          <ChartImageDialog open={imageOpen} onOpenChange={setImageOpen} cells={cells.slice(0, total)} title={title.trim()} theme={resolved}
-            showList={showNames} link={shareInfo ? `/c/${shareInfo.id}` : undefined} />
+          <ShareDialog
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+            cells={cells.slice(0, total)}
+            title={title.trim()}
+            theme={resolved}
+            showList={showNames}
+            shareUrl={shareInfo ? `${shareOrigin()}/c/${shareInfo.id}` : undefined}
+            onPrepareLink={prepareShareLink}
+          />
         </ThemeScope>
       </main>
 
