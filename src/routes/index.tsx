@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Cloud, CloudOff, FolderOpen, Plus, Search, Play, Pause, Disc3, Share2, Check, SlidersHorizontal, Pencil, Trash2, Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { usePlayer } from "@/lib/use-player";
+import { usePlayer, type Playable } from "@/lib/use-player";
 import { fetchAlbum, findAlbumOn, normTitle, splitFff, type AlbumTrack } from "@/lib/itunes";
 import { getRelatedArtists, searchDeezerAlbums } from "@/lib/deezer.functions";
 import { refreshPreviews } from "@/lib/deezer-previews";
@@ -706,6 +706,11 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
     setBc(r ? { status: "found", release: r } : { status: "none" });
   };
   const release = bc.release;
+  const bcMatchFor = (t: AlbumTrack) => {
+    if (audioSrc !== "bandcamp" || !release) return undefined;
+    return release.tracks.find((x) => x.stream && normTitle(x.title) === normTitle(t.name))
+      ?? (release.track && chosen?.id === t.id ? release.tracks.find((x) => x.id === release.track && x.stream) : undefined);
+  };
   const bcTrack = release ? (release.track ?? (chosen ? release.tracks.find((t) => normTitle(t.title) === normTitle(chosen.name))?.id : undefined)) : undefined;
   const bcRef = release ? { url: release.url, album: release.album, track: bcTrack } : undefined;
 
@@ -756,16 +761,23 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
                   </button>
                 </li>
               )}
-              {tracks?.map((t, n) => (
-                <li key={t.id} onClick={() => setChosen(t)}
-                  className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm ${chosen?.id === t.id ? "bg-accent" : "hover:bg-muted"}`}>
-                  <span className="w-5 text-muted-foreground">{n + 1}</span>
-                  <span className="flex-1 truncate">{t.name}</span>
-                  <button disabled={!t.preview} onClick={(e) => { e.stopPropagation(); play(`pick-${t.id}`, t); }} className="rounded-full p-1.5 hover:text-primary disabled:opacity-30" aria-label={`Play ${t.name}`}>
-                    {playing === `pick-${t.id}` ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  </button>
-                </li>
-              ))}
+              {tracks?.map((t, n) => {
+                const bcHit = bcMatchFor(t);
+                const playable: Playable = bcHit && release
+                  ? { ...t, player: "bandcamp", bc: { url: release.url, album: release.album, track: bcHit.id } }
+                  : t;
+                const playKey = bcHit ? `bc-${bcHit.id}` : `pick-${t.id}`;
+                return (
+                  <li key={t.id} onClick={() => setChosen(t)}
+                    className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm ${chosen?.id === t.id ? "bg-accent" : "hover:bg-muted"}`}>
+                    <span className="w-5 text-muted-foreground">{n + 1}</span>
+                    <span className="flex-1 truncate">{t.name}</span>
+                    <button disabled={!bcHit && !t.preview} onClick={(e) => { e.stopPropagation(); play(playKey, playable); }} className="rounded-full p-1.5 hover:text-primary disabled:opacity-30" aria-label={`Play ${t.name}`}>
+                      {playing === playKey ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
             {audioSrc === "youtube" && (
               <div className="space-y-2 rounded-lg border border-border p-3 text-sm">

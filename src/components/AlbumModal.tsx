@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, Music2, Pause, Play } from "lu
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Cell } from "@/lib/chart-types";
 import { albumLinks, fetchAlbum, splitFff, type AlbumDetails } from "@/lib/itunes";
-import { canPlay, type usePlayer } from "@/lib/use-player";
+import { canPlay, isBandcampStream, type usePlayer } from "@/lib/use-player";
 import { FullSongPlayer, hasFullPlayer } from "@/components/FullSongPlayer";
 import { useCrateTheme } from "@/components/ThemeScope";
 import { BrandIcon } from "@/components/BrandIcon";
@@ -232,9 +232,10 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
                   const k = keyFor(t.id);
                   const isPlaying = player.playing === k;
                   const isPick = hooked?.id === t.id;
+                  const playable = isPick && isBandcampStream(hooked) ? hooked! : t;
                   return (
                     <li key={t.id}>
-                      <button disabled={!t.preview} onClick={() => player.play(k, t)}
+                      <button disabled={!canPlay(playable)} onClick={() => player.play(k, playable)}
                         className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition disabled:cursor-default disabled:opacity-40 ${isPlaying ? "bg-muted" : "hover:bg-muted"}`}>
                         <span className="w-5 shrink-0 text-right text-xs text-muted-foreground">
                           {isPlaying ? <Pause className="ml-auto h-3.5 w-3.5 text-foreground" /> : n + 1}
