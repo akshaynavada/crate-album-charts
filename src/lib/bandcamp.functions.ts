@@ -24,6 +24,9 @@ export type BandcampRelease = {
 const UA = { "user-agent": "Mozilla/5.0 (compatible; CrateAlbumCharts/1.0)" };
 const cache = new Map<string, { at: number; value: BandcampRelease | null }>();
 const TTL = 60 * 60 * 1000; // stream links last ~24h; re-read pages hourly
+let rateLimitedUntil = 0;
+const isRateLimited = () => Date.now() < rateLimitedUntil;
+const markRateLimited = () => { rateLimitedUntil = Date.now() + 60_000; };
 const cached = (k: string) => { const c = cache.get(k); return c && Date.now() - c.at < TTL ? c : undefined; };
 const remember = (k: string, value: BandcampRelease | null) => {
   if (cache.size > 2000) cache.delete(cache.keys().next().value!);
@@ -31,25 +34,29 @@ const remember = (k: string, value: BandcampRelease | null) => {
   return value;
 };
 
+export type BandcampLookup = { release: BandcampRelease | null; rateLimited?: boolean };
+
 const decode = (s: string) =>
   s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 const isBandcamp = (u: URL) => u.protocol === "https:" && (u.hostname === "bandcamp.com" || u.hostname.endsWith(".bandcamp.com"));
 
-async function readRelease(raw: string): Promise<BandcampRelease | null> {
+async function readRelease(raw: string): Promise<BandcampLookup> {
   let u: URL;
-  try { u = new URL(raw); } catch { return null; }
-  if (!isBandcamp(u) || !/^\/(album|track)\//.test(u.pathname)) return null;
+  try { u = new URL(raw); } catch { return { release: null }; }
+  if (!isBandcamp(u) || !/^\/(album|track)\//.test(u.pathname)) return { release: null };
   const url = `${u.origin}${u.pathname}`;
   const hit = cached(url);
-  if (hit) return hit.value;
+  if (hit) return { release: hit.value };
+  if (isRateLimited()) return { release: null, rateLimited: true };
   const r = await fetch(url, { headers: UA, redirect: "follow" }).catch(() => null);
-  if (!r || !r.ok) return null;
+  if (r && (r.status === 429 || r.status === 503)) { markRateLimited(); return { release: null, rateLimited: true }; }
+  if (!r || !r.ok) return { release: null };
   const html = await r.text();
   const m = html.match(/data-tralbum="([^"]+)"/);
   let t: any;
   try { t = m ? JSON.parse(decode(m[1]!)) : null; } catch { t = null; }
-  if (!t || typeof t.id !== "number") return null;
+  if (!t || typeof t.id !== "number") return { release: null };
   const isTrack = t.item_type === "track" || t.item_type === "t";
   const release: BandcampRelease = {
     url,
@@ -62,7 +69,7 @@ async function readRelease(raw: string): Promise<BandcampRelease | null> {
         ? [{ id: x.track_id, title: String(x.title ?? ""), stream: typeof x.file?.["mp3-128"] === "string" ? x.file["mp3-128"] : undefined }]
         : []),
   };
-  return remember(url, release);
+  return { release: remember(url, release) };
 }
 
 const norm = (s: string) =>
@@ -76,16 +83,18 @@ export const getBandcampRelease = createServerFn({ method: "GET" })
 /** Looks an album up on Bandcamp by artist and title; null when there's no clear match. */
 export const findBandcampAlbum = createServerFn({ method: "GET" })
   .inputValidator((d: unknown) => z.object({ artist: z.string().trim().min(1).max(200), album: z.string().trim().min(1).max(300) }).parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data }): Promise<BandcampLookup> => {
     const key = `find:${data.artist}|${data.album}`.toLowerCase();
     const hit = cached(key);
-    if (hit) return hit.value;
+    if (hit) return { release: hit.value };
+    if (isRateLimited()) return { release: null, rateLimited: true };
     const r = await fetch("https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic", {
       method: "POST",
       headers: { ...UA, "content-type": "application/json" },
       body: JSON.stringify({ search_text: `${data.artist} ${data.album}`, search_filter: "a", full_page: false, fan_id: null }),
     }).catch(() => null);
-    if (!r || !r.ok) return null;
+    if (r && (r.status === 429 || r.status === 503)) { markRateLimited(); return { release: null, rateLimited: true }; }
+    if (!r || !r.ok) return { release: null };
     const j: any = await r.json().catch(() => null);
     const artist = norm(data.artist), album = norm(data.album);
     const match = (j?.auto?.results ?? []).find((x: any) => {
@@ -93,20 +102,23 @@ export const findBandcampAlbum = createServerFn({ method: "GET" })
       const a = norm(String(x.band_name ?? "")), n = norm(String(x.name ?? ""));
       return (a === artist || a.includes(artist) || artist.includes(a)) && (n === album || n.startsWith(album) || album.startsWith(n));
     });
-    const found = match?.item_url_path ? await readRelease(String(match.item_url_path)) : null;
-    return remember(key, found);
+    if (!match?.item_url_path) return { release: remember(key, null) };
+    const res = await readRelease(String(match.item_url_path));
+    if (res.rateLimited) return { release: null, rateLimited: true };
+    return { release: remember(key, res.release) };
   });
 
 /** Fresh stream links for saved Bandcamp picks, keyed by track id. */
 export const getBandcampStreams = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ refs: z.array(z.object({ url: z.string().url().max(500), track: z.number().int().positive() })).max(100) }).parse(d))
   .handler(async ({ data }) => {
+    if (isRateLimited()) return {} as Record<string, string>;
     const out: Record<string, string> = {};
     const byUrl = new Map<string, number[]>();
     for (const r of data.refs) byUrl.set(r.url, [...(byUrl.get(r.url) ?? []), r.track]);
     await Promise.all([...byUrl].map(async ([url, ids]) => {
-      const rel = await readRelease(url).catch(() => null);
-      for (const t of rel?.tracks ?? []) if (ids.includes(t.id) && t.stream) out[t.id] = t.stream;
+      const res = await readRelease(url).catch(() => ({ release: null }));
+      for (const t of res.release?.tracks ?? []) if (ids.includes(t.id) && t.stream) out[t.id] = t.stream;
     }));
     return out;
   });

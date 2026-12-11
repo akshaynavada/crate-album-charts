@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Cloud, CloudOff, FolderOpen, Plus, Search, Play, Pause, Disc3, Share2, Check, SlidersHorizontal, Pencil, Trash2, Image as ImageIcon } from "lucide-react";
+import { Bookmark, Cloud, CloudOff, FolderOpen, Loader2, Plus, Search, Play, Pause, Disc3, Share2, Check, SlidersHorizontal, Pencil, Trash2, Image as ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePlayer, type Playable } from "@/lib/use-player";
 import { fetchAlbum, findAlbumOn, normTitle, splitFff, type AlbumTrack } from "@/lib/itunes";
@@ -87,7 +87,7 @@ function Index() {
   const [theme, setTheme] = useState<CrateTheme>(DEFAULT_THEME);
   const resolved = useMemo(() => resolveTheme(theme), [theme]);
   const player = usePlayer();
-  const { playing, play, stop } = player;
+  const { playing, loading, play, stop } = player;
 
   useEffect(() => {
     try {
@@ -586,7 +586,8 @@ function Index() {
             </div>
             {showNames && (
               <RankList cells={cells.slice(0, total)} list={resolved.list} onOpen={(i) => setPicker(i)}
-                onPlay={(i) => { const t = cells[i]?.track; if (t) play(`cell-${i}`, t); }} isPlaying={(i) => playing === `cell-${i}`} />
+                onPlay={(i) => { const c = cells[i]; if (c?.track) play(`cell-${i}`, { ...c.track, artist: c.album.artist }); }}
+                isPlaying={(i) => playing === `cell-${i}`} isLoading={(i) => loading === `cell-${i}`} />
             )}
           </div>
           <ListenBar cells={cells.slice(0, total)} title={title} />
@@ -635,7 +636,7 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
   onRemove: () => void; isNew: boolean;
   player: ReturnType<typeof usePlayer>;
 }) {
-  const { playing, play } = player;
+  const { playing, loading, play } = player;
   const [tracks, setTracks] = useState<AlbumTrack[] | null>(null);
   const [chosen, setChosen] = useState<AlbumTrack | null>(null);
   const [note, setNote] = useState("");
@@ -650,7 +651,8 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
   const [audioSrc, setAudioSrc] = useState<AudioSrc>(homeSrc);
   const [clipSrc, setClipSrc] = useState<"apple" | "deezer">(homeSrc);
   const full = audioSrc === "youtube" || audioSrc === "bandcamp";
-  const chooseSrc = (s: AudioSrc) => { setAudioSrc(s); if (s === "apple" || s === "deezer") setClipSrc(s); };
+  const [bcRateLimited, setBcRateLimited] = useState(false);
+  const chooseSrc = (s: AudioSrc) => { if (s === "bandcamp") setBcRateLimited(false); setAudioSrc(s); if (s === "apple" || s === "deezer") setClipSrc(s); };
   const loadedFor = useRef("");
   useEffect(() => {
     if (!cell) return;
@@ -659,7 +661,7 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
     const clip = t?.src === "deezer" ? "deezer" : t?.preview ? "apple" : homeSrc;
     setClipSrc(clip);
     setAudioSrc(t?.player ?? clip);
-    setYt({ status: "idle" }); setYtPaste(""); setBc({ status: "idle" }); setBcPaste(""); bcFor.current = "";
+    setYt({ status: "idle" }); setYtPaste(""); setBc({ status: "idle" }); setBcPaste(""); setBcRateLimited(false); bcFor.current = "";
     const artist = cell.album.artist;
     getRelatedArtists({ data: { artist } }).then((a) => { if (a.length) setSuggestedFff(a.join(", ")); }).catch(() => {});
     fetchAlbum(cell.album).then((d) => setSuggestedGenre(d.genre)).catch(() => {});
@@ -717,7 +719,19 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
     setBc({ status: "loading" });
     const saved = cell.track?.bc?.url;
     (saved ? getBandcampRelease({ data: { url: saved } }) : findBandcampAlbum({ data: { artist: cell.album.artist, album: cell.album.name } }))
-      .then((r) => { if (r) rememberStreams(r.tracks); if (!cancelled) setBc(r ? { status: "found", release: r } : { status: "none" }); })
+      .then((res) => {
+        if (res.release) rememberStreams(res.release.tracks);
+        if (cancelled) return;
+        if (res.rateLimited) {
+          bcFor.current = "";
+          setBc({ status: "idle" });
+          setBcRateLimited(true);
+          setAudioSrc("apple");
+          setClipSrc("apple");
+          return;
+        }
+        setBc(res.release ? { status: "found", release: res.release } : { status: "none" });
+      })
       .catch(() => { if (!cancelled) setBc({ status: "none" }); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -725,9 +739,17 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
   const usePastedBandcamp = async () => {
     if (!bcPaste.trim()) return;
     setBc({ status: "loading" });
-    const r = await getBandcampRelease({ data: { url: bcPaste.trim() } }).catch(() => null);
-    if (r) rememberStreams(r.tracks);
-    setBc(r ? { status: "found", release: r } : { status: "none" });
+    const res = await getBandcampRelease({ data: { url: bcPaste.trim() } }).catch(() => ({ release: null }));
+    if (res.release) rememberStreams(res.release.tracks);
+    if ("rateLimited" in res && res.rateLimited) {
+      bcFor.current = "";
+      setBc({ status: "idle" });
+      setBcRateLimited(true);
+      setAudioSrc("apple");
+      setClipSrc("apple");
+      return;
+    }
+    setBc(res.release ? { status: "found", release: res.release } : { status: "none" });
   };
   const release = bc.release;
   const bcMatchFor = (t: AlbumTrack) => {
@@ -775,6 +797,9 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
                 ))}
               </div>
             </div>
+            {bcRateLimited && (
+              <p className="text-xs text-muted-foreground">Bandcamp is rate-limited right now — switched to Apple Music.</p>
+            )}
             <ul className="max-h-72 space-y-1 overflow-y-auto lg:max-h-96">
               {tracks === null && <li className="text-sm text-muted-foreground">Loading songs…</li>}
               {tracks?.length === 0 && (
@@ -788,8 +813,8 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
               {tracks?.map((t, n) => {
                 const bcHit = bcMatchFor(t);
                 const playable: Playable = bcHit && release
-                  ? { ...t, player: "bandcamp", bc: { url: release.url, album: release.album, track: bcHit.id } }
-                  : t;
+                  ? { ...t, artist: cell.album.artist, player: "bandcamp", bc: { url: release.url, album: release.album, track: bcHit.id } }
+                  : { ...t, artist: cell.album.artist };
                 const playKey = bcHit ? `bc-${bcHit.id}` : `pick-${t.id}`;
                 return (
                   <li key={t.id} onClick={() => setChosen(t)}
@@ -797,7 +822,7 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
                     <span className="w-5 text-muted-foreground">{n + 1}</span>
                     <span className="flex-1 truncate">{t.name}</span>
                     <button disabled={!bcHit && !t.preview} onClick={(e) => { e.stopPropagation(); play(playKey, playable); }} className="rounded-full p-1.5 hover:text-primary disabled:opacity-30" aria-label={`Play ${t.name}`}>
-                      {playing === playKey ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                      {loading === playKey ? <Loader2 className="h-4 w-4 animate-spin" /> : playing === playKey ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                     </button>
                   </li>
                 );
@@ -823,11 +848,11 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
                       {chosen && !bcTrack && " · couldn't find this song on it, so the pick keeps its 30-second preview"}
                     </p>
                     {bcTrack && chosen && (() => {
-                      const t: Track = { id: chosen.id, name: chosen.name, start: 0, player: "bandcamp", bc: bcRef };
+                      const t: Playable = { id: chosen.id, name: chosen.name, artist: cell.album.artist, preview: chosen.preview, start: 0, ...(chosen.src ? { src: chosen.src } : {}), player: "bandcamp", bc: bcRef };
                       const k = `bc-${bcTrack}`;
                       return (
                         <button onClick={() => play(k, t)} className="flex w-full items-center gap-3 rounded-lg bg-accent px-3 py-2.5 text-left hover:bg-accent/80">
-                          {playing === k ? <Pause className="h-5 w-5 shrink-0" /> : <Play className="h-5 w-5 shrink-0" />}
+                          {loading === k ? <Loader2 className="h-5 w-5 shrink-0 animate-spin" /> : playing === k ? <Pause className="h-5 w-5 shrink-0" /> : <Play className="h-5 w-5 shrink-0" />}
                           <span className="min-w-0 flex-1">
                             <span className="block text-[11px] uppercase tracking-widest text-muted-foreground">Whole song from Bandcamp</span>
                             <span className="block truncate">{chosen.name}</span>

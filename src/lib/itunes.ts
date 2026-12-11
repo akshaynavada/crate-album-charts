@@ -82,13 +82,13 @@ export function findAlbumOn(src: "apple" | "deezer", album: Pick<Album, "name" |
 
 /** Links to the album on other services (only Apple and Deezer have exact album pages; the rest are searches). */
 export type LinkService = "Bandcamp" | "Apple Music" | "Spotify" | "YouTube" | "Deezer";
-export function albumLinks(album: Album, details?: AlbumDetails | null): { name: LinkService; url: string }[] {
+export function albumLinks(album: Album, details?: AlbumDetails | null, bandcampUrl?: string): { name: LinkService; url: string }[] {
   const q = encodeURIComponent(`${album.artist} ${album.name}`);
   const apple = album.src === "deezer"
     ? `https://music.apple.com/us/search?term=${q}`
     : details?.appleUrl || `https://music.apple.com/album/${album.id}`;
   return [
-    { name: "Bandcamp", url: `https://bandcamp.com/search?q=${q}` },
+    { name: "Bandcamp", url: bandcampUrl || `https://bandcamp.com/search?q=${q}` },
     { name: "Apple Music", url: apple },
     { name: "Spotify", url: `https://open.spotify.com/search/${q}/albums` },
     { name: "YouTube", url: `https://www.youtube.com/results?search_query=${q}` },
@@ -98,3 +98,26 @@ export function albumLinks(album: Album, details?: AlbumDetails | null): { name:
 
 /** Splits a "For Fans Of" string into artist names. */
 export const splitFff = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+
+const songPreviewCache = new Map<string, Promise<string | null>>();
+
+/** Finds a 30-second Apple Music preview URL by artist and song name (fallback when Bandcamp is rate-limited). */
+export function findApplePreview(artist: string, song: string): Promise<string | null> {
+  const key = `${normTitle(artist)}|${normTitle(song)}`;
+  let p = songPreviewCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const q = `${artist} ${song}`;
+      const j: any = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=10`).then((r) => r.json());
+      const wantArtist = normTitle(artist), wantSong = normTitle(song);
+      const hit = (j.results ?? []).find((x: any) => {
+        if (!x.previewUrl) return false;
+        const a = normTitle(String(x.artistName ?? "")), n = normTitle(String(x.trackName ?? ""));
+        return (a === wantArtist || a.includes(wantArtist) || wantArtist.includes(a)) && (n === wantSong || n.startsWith(wantSong) || wantSong.startsWith(n));
+      }) ?? (j.results ?? []).find((x: any) => !!x.previewUrl);
+      return hit?.previewUrl ? String(hit.previewUrl) : null;
+    })().catch(() => null);
+    songPreviewCache.set(key, p);
+  }
+  return p;
+}

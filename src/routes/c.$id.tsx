@@ -1,6 +1,6 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { Disc3, Play, Plus, Volume2, VolumeX } from "lucide-react";
+import { Disc3, Loader2, Play, Plus, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlbumModal } from "@/components/AlbumModal";
 import { getChart } from "@/lib/charts.functions";
@@ -84,12 +84,13 @@ function SharedChart() {
 
   const hoverStart = (i: number, e: React.PointerEvent) => {
     if (e.pointerType !== "mouse" || openRef.current !== null || !hoverOn) return;
-    const t = cells[i]?.track;
-    if (!t || !canPlay(t)) return;
+    const c = cells[i];
+    const t = c?.track;
+    if (!c || !t || !canPlay(t)) return;
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     // Short delay so sweeping the mouse across the grid doesn't fire a burst of clips.
     hoverTimer.current = setTimeout(async () => {
-      const ok = await player.play(cellKey(i), t, { toggle: false, peek: true });
+      const ok = await player.play(cellKey(i), { ...t, artist: c.album.artist }, { toggle: false, peek: true });
       if (!ok) setSoundBlocked(true);
     }, 180);
   };
@@ -110,7 +111,7 @@ function SharedChart() {
     // Picks with a full-song player (YouTube / Bandcamp) play in the window instead of the preview clip.
     if (hasFullPlayer(t)) { player.stop(); return; }
     if (t && canPlay(t) && player.playing !== cellKey(i)) {
-      const ok = await player.play(cellKey(i), t, { toggle: false });
+      const ok = await player.play(cellKey(i), { ...t, artist: c.album.artist }, { toggle: false });
       if (!ok) setSoundBlocked(true);
     } else if (!t || !canPlay(t)) player.stop();
   };
@@ -122,8 +123,9 @@ function SharedChart() {
     if (next !== undefined) openAlbum(next);
   };
   const toggle = (i: number) => {
-    const t = cells[i]?.track;
-    if (t) player.play(cellKey(i), t);
+    const c = cells[i];
+    const t = c?.track;
+    if (c && t) player.play(cellKey(i), { ...t, artist: c.album.artist });
   };
 
   return (
@@ -153,6 +155,7 @@ function SharedChart() {
           <div className="crate-grid grid min-w-0 flex-1">
             {cells.map((c, i) => {
               const isPlaying = player.playing === cellKey(i);
+              const isLoading = player.loading === cellKey(i);
               return (
                 <div key={i} data-index={i} data-filled={c ? "" : undefined} data-playing={isPlaying ? "" : undefined}
                   role={c ? "button" : undefined} tabIndex={c ? 0 : undefined}
@@ -166,7 +169,9 @@ function SharedChart() {
                       <img src={c.album.art} alt="" className={`crate-cover h-full w-full object-cover transition duration-300 ${isPlaying ? "scale-105" : ""}`} />
                       <div className={`crate-overlay absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-background/90 via-background/30 to-transparent p-2 transition ${isPlaying ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}>
                         <div className="flex items-end gap-2">
-                          {c.track && (isPlaying ? (
+                          {c.track && (isLoading ? (
+                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                          ) : isPlaying ? (
                             <span className="flex h-4 shrink-0 items-end gap-0.5">
                               {[0, 0.2, 0.4].map((d) => <span key={d} className="eq-bar h-full w-1 rounded bg-primary" style={{ animationDelay: `${d}s` }} />)}
                             </span>
@@ -181,7 +186,7 @@ function SharedChart() {
             })}
           </div>
           {data.showNames && (
-            <RankList cells={cells} list={theme.list} onOpen={(i) => openAlbum(i)} onPlay={toggle} isPlaying={(i) => player.playing === cellKey(i)} />
+            <RankList cells={cells} list={theme.list} onOpen={(i) => openAlbum(i)} onPlay={toggle} isPlaying={(i) => player.playing === cellKey(i)} isLoading={(i) => player.loading === cellKey(i)} />
           )}
         </div>
         <ListenBar cells={cells} title={data.title} />

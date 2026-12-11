@@ -1,4 +1,4 @@
-import { Pause, Play } from "lucide-react";
+import { Loader2, Pause, Play } from "lucide-react";
 import type { Cell } from "@/lib/chart-types";
 import { splitFff } from "@/lib/itunes";
 import { formatRank, type ListSettings } from "@/lib/theme";
@@ -7,9 +7,9 @@ import { formatRank, type ListSettings } from "@/lib/theme";
  * The numbered album list shown beside or below the grid (editor preview and shared page).
  * What it shows (rank style, size, song, note, genre, For Fans Of) comes from the crate theme's list settings.
  */
-export function RankList({ cells, list, onOpen, onPlay, isPlaying }: {
+export function RankList({ cells, list, onOpen, onPlay, isPlaying, isLoading }: {
   cells: Cell[]; list: ListSettings;
-  onOpen?: (i: number) => void; onPlay?: (i: number) => void; isPlaying?: (i: number) => boolean;
+  onOpen?: (i: number) => void; onPlay?: (i: number) => void; isPlaying?: (i: number) => boolean; isLoading?: (i: number) => boolean;
 }) {
   const filled = cells.map((c, i) => ({ c: c!, i })).filter((x) => x.c && (!list.top || x.i < list.top));
   if (!filled.length) return null;
@@ -35,7 +35,7 @@ export function RankList({ cells, list, onOpen, onPlay, isPlaying }: {
               {list.song && c.track && (
                 onPlay ? (
                   <button onClick={() => onPlay(i)} className="flex max-w-full items-center gap-1 text-[0.85em] text-muted-foreground hover:text-foreground">
-                    {isPlaying?.(i) ? <Pause className="h-3 w-3 shrink-0" /> : <Play className="h-3 w-3 shrink-0" />}<span className="truncate">{c.track.name}</span>
+                    {isLoading?.(i) ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : isPlaying?.(i) ? <Pause className="h-3 w-3 shrink-0" /> : <Play className="h-3 w-3 shrink-0" />}<span className="truncate">{c.track.name}</span>
                   </button>
                 ) : (
                   <span className="block truncate text-[0.85em] text-muted-foreground">♪ {c.track.name}</span>

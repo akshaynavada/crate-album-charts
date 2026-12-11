@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Music2, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Music2, Pause, Play } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Cell } from "@/lib/chart-types";
-import { albumLinks, fetchAlbum, splitFff, type AlbumDetails } from "@/lib/itunes";
-import { canPlay, isBandcampStream, type usePlayer } from "@/lib/use-player";
+import { albumLinks, fetchAlbum, findAlbumOn, normTitle, splitFff, type AlbumDetails } from "@/lib/itunes";
+import { canPlay, isBandcampStream, type Playable, type usePlayer } from "@/lib/use-player";
+import { getBandcampRelease, type BandcampRelease } from "@/lib/bandcamp.functions";
+import { rememberStreams } from "@/lib/bandcamp-streams";
 import { FullSongPlayer, hasFullPlayer } from "@/components/FullSongPlayer";
 import { useCrateTheme } from "@/components/ThemeScope";
 import { BrandIcon } from "@/components/BrandIcon";
@@ -17,13 +19,41 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
   const theme = useCrateTheme();
   const [details, setDetails] = useState<AlbumDetails | null>(null);
   const [failed, setFailed] = useState(false);
+  const [bcRelease, setBcRelease] = useState<BandcampRelease | null>(null);
+  const [bcLoading, setBcLoading] = useState(false);
+  const [appleFallback, setAppleFallback] = useState<AlbumDetails | null>(null);
   const open = index !== null && !!cell;
 
   useEffect(() => {
     if (!cell) return;
-    setDetails(null); setFailed(false);
+    setDetails(null); setFailed(false); setAppleFallback(null);
     fetchAlbum(cell.album).then(setDetails).catch(() => setFailed(true));
   }, [cell?.album.id]);
+
+  const bcUrl = cell?.track?.player === "bandcamp" ? cell.track.bc?.url : undefined;
+  useEffect(() => {
+    setBcRelease(null);
+    setAppleFallback(null);
+    if (!bcUrl) { setBcLoading(false); return; }
+    let cancelled = false;
+    setBcLoading(true);
+    getBandcampRelease({ data: { url: bcUrl } })
+      .then((res) => {
+        if (res.release) rememberStreams(res.release.tracks);
+        if (cancelled) return;
+        setBcRelease(res.release);
+        if (res.rateLimited && cell?.album.src === "deezer") {
+          findAlbumOn("apple", cell.album)
+            .then((a) => (a ? fetchAlbum(a) : null))
+            .then((d) => { if (!cancelled && d) setAppleFallback(d); })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setBcLoading(false); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bcUrl, cell?.album.id]);
 
   // Arrow keys (desktop) and left / right swipes (phones) move between picks.
   useEffect(() => {
@@ -94,13 +124,20 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
   const hooked = cell.track;
   // The hooked song shares the grid cell's key so a clip started by hovering keeps playing in here.
   const keyFor = (id: number | string) => (hooked && id === hooked.id ? `cell-${index}` : `trk-${id}`);
-  const links = albumLinks(cell.album, details);
+  const hookedPlayable: Playable | undefined = hooked ? { ...hooked, artist: cell.album.artist } : undefined;
+  const activeDetails = appleFallback ?? details;
+  const links = albumLinks(cell.album, details, hooked?.bc?.url);
+  const bcTracks = bcRelease?.tracks ?? [];
+  const hasBcAlbum = !!bcRelease && !bcRelease.track && bcTracks.some((x) => !!x.stream);
+  const isBcAlbumPick = hooked?.player === "bandcamp" && !!hooked.bc?.url && /\/album\//.test(hooked.bc.url);
+  const listSource = hasBcAlbum || (bcLoading && isBcAlbumPick) ? "Bandcamp" : appleFallback ? "Apple Music" : cell.album.src === "deezer" ? "Deezer" : "Apple Music";
   const tapToPlay = touchOnly && !!hooked && (hasFullPlayer(hooked) ? !ytStarted : canPlay(hooked));
   const coverPlaying = !!hooked && player.playing === keyFor(hooked.id);
+  const coverLoading = !!hooked && player.loading === keyFor(hooked.id);
   const playFromCover = () => {
-    if (!hooked) return;
+    if (!hooked || !hookedPlayable) return;
     if (hasFullPlayer(hooked)) setYtStarted(true);
-    else player.play(keyFor(hooked.id), hooked);
+    else player.play(keyFor(hooked.id), hookedPlayable);
   };
   const fff = splitFff(cell.fff);
 
@@ -119,7 +156,7 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
               <button onClick={playFromCover} aria-label={coverPlaying ? `Pause ${hooked!.name}` : `Play ${hooked!.name}`}
                 className="absolute inset-0 grid place-items-center">
                 <span className="grid h-16 w-16 place-items-center rounded-full bg-black/50 text-white backdrop-blur-sm">
-                  {coverPlaying ? <Pause className="h-7 w-7 fill-current" /> : <Play className="ml-1 h-7 w-7 fill-current" />}
+                  {coverLoading ? <Loader2 className="h-7 w-7 animate-spin" /> : coverPlaying ? <Pause className="h-7 w-7 fill-current" /> : <Play className="ml-1 h-7 w-7 fill-current" />}
                 </span>
               </button>
             )}
@@ -206,10 +243,10 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
               </div>
             )}
 
-            {hooked && !hasFullPlayer(hooked) && canPlay(hooked) && (
-              <button onClick={() => player.play(keyFor(hooked.id), hooked)}
+            {hooked && hookedPlayable && !hasFullPlayer(hooked) && canPlay(hooked) && (
+              <button onClick={() => player.play(keyFor(hooked.id), hookedPlayable)}
                 className="flex items-center gap-3 rounded-lg bg-accent px-3 py-2.5 text-left text-sm hover:bg-accent/80">
-                {player.playing === keyFor(hooked.id) ? <Pause className="h-5 w-5 shrink-0" /> : <Play className="h-5 w-5 shrink-0" />}
+                {player.loading === keyFor(hooked.id) ? <Loader2 className="h-5 w-5 shrink-0 animate-spin" /> : player.playing === keyFor(hooked.id) ? <Pause className="h-5 w-5 shrink-0" /> : <Play className="h-5 w-5 shrink-0" />}
                 <span className="min-w-0 flex-1">
                   <span className="block text-[11px] uppercase tracking-widest text-muted-foreground">The pick{hooked.player === "bandcamp" && hooked.bc?.track ? " · whole song from Bandcamp" : ""}</span>
                   <span className="block truncate">{hooked.name}</span>
@@ -221,24 +258,32 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
               <h3 className="mb-2 flex items-center justify-between text-xs uppercase tracking-widest text-muted-foreground">
                 Full album
                 <span className="flex items-center gap-1 normal-case tracking-normal">
-                  <BrandIcon name={cell.album.src === "deezer" ? "Deezer" : "Apple Music"} className="h-3 w-3" />
-                  {cell.album.src === "deezer" ? "Deezer" : "Apple Music"}
+                  <BrandIcon name={listSource} className="h-3 w-3" />
+                  {listSource}
                 </span>
               </h3>
               {!details && !failed && <p className="text-sm text-muted-foreground">Loading tracks…</p>}
               {failed && <p className="text-sm text-muted-foreground">Couldn't load the tracklist.</p>}
               <ol className="space-y-0.5">
-                {details?.tracks.map((t, n) => {
+                {activeDetails?.tracks.map((t, n) => {
                   const k = keyFor(t.id);
                   const isPlaying = player.playing === k;
-                  const isPick = hooked?.id === t.id;
-                  const playable = isPick && isBandcampStream(hooked) ? hooked! : t;
+                  const isLoading = player.loading === k;
+                  const isPick = hooked?.id === t.id || (!!hooked && normTitle(hooked.name) === normTitle(t.name));
+                  const bcHit = hasBcAlbum && bcRelease
+                    ? bcTracks.find((x) => x.stream && normTitle(x.title) === normTitle(t.name))
+                    : undefined;
+                  const playable: Playable = isPick && hookedPlayable && isBandcampStream(hooked)
+                    ? hookedPlayable
+                    : bcHit && bcRelease
+                      ? { ...t, artist: cell.album.artist, player: "bandcamp", bc: { url: bcRelease.url, album: bcRelease.album, track: bcHit.id } }
+                      : { ...t, artist: cell.album.artist };
                   return (
                     <li key={t.id}>
                       <button disabled={!canPlay(playable)} onClick={() => player.play(k, playable)}
                         className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm transition disabled:cursor-default disabled:opacity-40 ${isPlaying ? "bg-muted" : "hover:bg-muted"}`}>
                         <span className="w-5 shrink-0 text-right text-xs text-muted-foreground">
-                          {isPlaying ? <Pause className="ml-auto h-3.5 w-3.5 text-foreground" /> : n + 1}
+                          {isLoading ? <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-foreground" /> : isPlaying ? <Pause className="ml-auto h-3.5 w-3.5 text-foreground" /> : n + 1}
                         </span>
                         <span className="min-w-0 flex-1 truncate">{t.name}</span>
                         {isPick && <Music2 className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="The pick" />}
@@ -247,7 +292,7 @@ export function AlbumModal({ cell, index, onClose, player, position, onPrev, onN
                   );
                 })}
               </ol>
-              {details && <p className="mt-2 text-[11px] text-muted-foreground">30-second previews.</p>}
+              {activeDetails && <p className="mt-2 text-[11px] text-muted-foreground">{hasBcAlbum ? "Whole songs from Bandcamp." : "30-second previews."}</p>}
             </div>
 
             <div>
