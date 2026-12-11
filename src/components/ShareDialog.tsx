@@ -206,7 +206,7 @@ export function ShareDialog({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <Link2 className="h-3.5 w-3.5" />
-              Share link
+              Link
             </span>
             {savingLink && link && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -264,7 +264,7 @@ export function ShareDialog({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <ImageIcon className="h-3.5 w-3.5" />
-              Share image
+              Chart image
             </span>
             {hasAlbum && (
               <div role="radiogroup" aria-label="Album labels on image" className="flex items-center gap-1 text-xs">
@@ -324,7 +324,7 @@ export function ShareDialog({
                     type="button"
                     onClick={copyImage}
                     disabled={!made || rendering}
-                    className={`${btn} border border-border hover:bg-muted max-sm:hidden`}
+                    className={`${btn} border border-border hover:bg-muted`}
                   >
                     {imageCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                     {imageCopied ? "Copied" : "Copy image"}
