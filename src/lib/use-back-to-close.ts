@@ -14,6 +14,7 @@ export function useBackToClose(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
     let pushed = true;
+    const pushedUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     history.pushState({ ...history.state, crateOverlay: true }, "");
     const onPop = () => {
       if (!pushed) return;
@@ -26,7 +27,20 @@ export function useBackToClose(open: boolean, onClose: () => void) {
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (pushed) history.back();
+      if (pushed) {
+        const targetUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        if (targetUrl !== pushedUrl) {
+          window.addEventListener(
+            "popstate",
+            () => {
+              const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+              if (cur !== targetUrl) history.replaceState(history.state, "", targetUrl);
+            },
+            { once: true },
+          );
+        }
+        history.back();
+      }
     };
   }, [open]);
 }

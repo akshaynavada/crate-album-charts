@@ -69,6 +69,8 @@ function Index() {
   const [showNames, setShowNames] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [shareInfo, setShareInfo] = useState<{ id: string; token: string } | null>(null);
+  const shareInfoRef = useRef(shareInfo);
+  shareInfoRef.current = shareInfo;
   const [savedCharts, setSavedCharts] = useState<SavedChartEntry[]>([]);
   const [savedChartsOpen, setSavedChartsOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
@@ -113,11 +115,24 @@ function Index() {
     // Opened from a private edit link (/#edit=<id>:<key>): load that chart into this browser.
     const link = readEditLink(window.location.hash);
     if (link) {
-      history.replaceState(null, "", window.location.pathname); // keep the key out of the address bar
       loadChartFromEditLink(link).then((ok) => {
         if (!ok) alert("That edit link didn't work. It may be mistyped, or the chart was removed.");
       }).catch(() => alert("Couldn't open that edit link. Check your connection and try again."));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const onHashChange = () => {
+      const link = readEditLink(window.location.hash);
+      if (!link) return;
+      const cur = shareInfoRef.current;
+      if (cur && cur.id === link.id && cur.token === link.token) return;
+      loadChartFromEditLink(link).then((ok) => {
+        if (!ok) alert("That edit link didn't work. It may be mistyped, or the chart was removed.");
+      }).catch(() => alert("Couldn't open that edit link. Check your connection and try again."));
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   function applyChart(d: any) {
@@ -224,7 +239,12 @@ function Index() {
       stop();
       applyChart(d);
       localStorage.setItem(SHARE, JSON.stringify(link));
+      shareInfoRef.current = link;
       setShareInfo(link);
+      const nextHash = `#edit=${link.id}:${link.token}`;
+      if (window.location.hash !== nextHash) {
+        history.replaceState(history.state, "", `${window.location.pathname}${window.location.search}${nextHash}`);
+      }
       setSaveFailed(false);
       return true;
     } finally {
@@ -240,8 +260,12 @@ function Index() {
     setSelected(0);
     setShowNames(true);
     setTheme(DEFAULT_THEME);
+    shareInfoRef.current = null;
     setShareInfo(null);
     setSaveFailed(false);
+    if (readEditLink(window.location.hash)) {
+      history.replaceState(history.state, "", `${window.location.pathname}${window.location.search}`);
+    }
     try {
       localStorage.removeItem(SHARE);
     } catch {}
