@@ -9,7 +9,7 @@ import { useBackToClose } from "@/lib/use-back-to-close";
 type Made = { canvas: HTMLCanvasElement; file: File; url: string };
 
 const LABEL_MODES: { id: ImageLabelMode; label: string; hint: string }[] = [
-  { id: "under", label: "Under covers", hint: "Show album and artist underneath each cover" },
+  { id: "under", label: "Captions", hint: "Show album and artist captions under each cover" },
   { id: "list", label: "Album list", hint: "Show the numbered album list below the grid" },
   { id: "none", label: "None", hint: "Covers only, without album or artist text" },
 ];
@@ -24,7 +24,6 @@ export function ShareDialog({
   cells,
   title,
   theme,
-  showList,
   shareUrl,
   onPrepareLink,
 }: {
@@ -33,7 +32,6 @@ export function ShareDialog({
   cells: Cell[];
   title: string;
   theme: ResolvedTheme;
-  showList: boolean;
   shareUrl?: string | undefined;
   onPrepareLink: () => Promise<string>;
 }) {
@@ -43,7 +41,7 @@ export function ShareDialog({
   const [linkError, setLinkError] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
-  const [labelMode, setLabelMode] = useState<ImageLabelMode>(showList ? "list" : "none");
+  const [labelMode, setLabelMode] = useState<ImageLabelMode>("under");
   const [made, setMade] = useState<Made | null>(null);
   const [rendering, setRendering] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -83,7 +81,7 @@ export function ShareDialog({
     setLinkCopied(false);
     setImageCopied(false);
     setFailed(false);
-    setLabelMode(showList ? "list" : "none");
+    setLabelMode("under");
     return prepareLink();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);

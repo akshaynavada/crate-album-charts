@@ -587,7 +587,6 @@ function Index() {
             cells={cells.slice(0, total)}
             title={title.trim()}
             theme={resolved}
-            showList={showNames}
             shareUrl={shareInfo ? `${shareOrigin()}/c/${shareInfo.id}` : undefined}
             onPrepareLink={prepareShareLink}
           />
