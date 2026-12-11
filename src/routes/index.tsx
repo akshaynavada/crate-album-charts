@@ -730,8 +730,8 @@ function SongPicker({ idx, cell, onClose, onPick, onRemove, isNew, player }: {
             <div className="space-y-3 border-t border-border pt-4">
               <label className="block text-sm">
                 <span className="text-xs uppercase tracking-widest text-muted-foreground">Description <span className="normal-case tracking-normal">(optional)</span></span>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={280} rows={2} placeholder="A few words about this album…"
-                  className="mt-2 w-full resize-none rounded-lg border border-input bg-background px-3 py-2 outline-none focus:ring-2 focus:ring-ring" />
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={280} rows={5} placeholder="A few words about this album…"
+                  className="mt-2 min-h-32 w-full resize-y rounded-lg border border-input bg-background px-3 py-2 outline-none focus:ring-2 focus:ring-ring" />
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm">
