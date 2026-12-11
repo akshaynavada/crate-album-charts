@@ -6,7 +6,7 @@ import type { ResolvedTheme } from "@/lib/theme";
 import { canvasBlob, imageFileName, renderChartImage, type ImageLabelMode } from "@/lib/chart-image";
 import { useBackToClose } from "@/lib/use-back-to-close";
 
-type Made = { canvas: HTMLCanvasElement; file: File; url: string };
+type Made = { canvas: HTMLCanvasElement; file: File; url: string; png?: Blob };
 
 const LABEL_MODES: { id: ImageLabelMode; label: string; hint: string }[] = [
   { id: "under", label: "Captions", hint: "Show album and artist captions under each cover" },
@@ -46,6 +46,7 @@ export function ShareDialog({
   const [rendering, setRendering] = useState(false);
   const [failed, setFailed] = useState(false);
   const [imageCopied, setImageCopied] = useState(false);
+  const [copyUnsupported, setCopyUnsupported] = useState(false);
 
   const madeUrlRef = useRef("");
   const prepareRef = useRef(onPrepareLink);
@@ -80,6 +81,7 @@ export function ShareDialog({
     setLink(shareUrl ?? "");
     setLinkCopied(false);
     setImageCopied(false);
+    setCopyUnsupported(false);
     setFailed(false);
     setLabelMode("under");
     return prepareLink();
@@ -101,6 +103,7 @@ export function ShareDialog({
     setRendering(true);
     setFailed(false);
     setImageCopied(false);
+    setCopyUnsupported(false);
 
     (async () => {
       try {
@@ -115,8 +118,20 @@ export function ShareDialog({
         const nextUrl = URL.createObjectURL(blob);
         if (madeUrlRef.current) URL.revokeObjectURL(madeUrlRef.current);
         madeUrlRef.current = nextUrl;
-        setMade({ canvas, url: nextUrl, file: new File([blob], imageFileName(title), { type: "image/jpeg" }) });
+        const nextMade: Made = {
+          canvas,
+          url: nextUrl,
+          file: new File([blob], imageFileName(title), { type: "image/jpeg" }),
+        };
+        setMade(nextMade);
         setRendering(false);
+        // Pre-encode a PNG in the background so ClipboardItem gets a ready Blob synchronously on tap
+        // (mobile browsers often reject Promise<Blob> or lose the tap gesture while encoding).
+        canvasBlob(canvas, "image/png")
+          .then((png) => {
+            if (!cancelled) setMade((cur) => (cur && cur.url === nextUrl ? { ...cur, png } : cur));
+          })
+          .catch(() => {});
       } catch {
         if (!cancelled) {
           setFailed(true);
@@ -140,7 +155,12 @@ export function ShareDialog({
 
   const canShareLink = !!link && typeof navigator !== "undefined" && typeof navigator.share === "function";
   const canShareImage = !!made && typeof navigator !== "undefined" && !!navigator.canShare?.({ files: [made.file] });
-  const canCopyImage = typeof window !== "undefined" && "ClipboardItem" in window;
+  const canCopyImage =
+    typeof window !== "undefined" &&
+    "ClipboardItem" in window &&
+    typeof navigator !== "undefined" &&
+    typeof navigator.clipboard?.write === "function" &&
+    (typeof ClipboardItem.supports !== "function" || ClipboardItem.supports("image/png"));
 
   const copyLink = async () => {
     if (!link) return;
@@ -181,12 +201,17 @@ export function ShareDialog({
 
   const copyImage = async () => {
     if (!made) return;
+    setCopyUnsupported(false);
     try {
-      // Clipboards take PNG only; pass the promise straight in so Safari keeps the click's permission.
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": canvasBlob(made.canvas, "image/png") })]);
+      // Pass the pre-encoded PNG Blob synchronously when ready (works on both desktop and mobile);
+      // fall back to a Promise<Blob> only if tapped before the background PNG finishes.
+      const pngData = made.png ?? canvasBlob(made.canvas, "image/png");
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngData })]);
       setImageCopied(true);
       setTimeout(() => setImageCopied(false), 2000);
-    } catch {}
+    } catch {
+      setCopyUnsupported(true);
+    }
   };
 
   const btn = "flex items-center justify-center gap-2 rounded-full px-3.5 py-2 text-sm disabled:opacity-50";
@@ -355,6 +380,12 @@ export function ShareDialog({
                   </button>
                 )}
               </div>
+              {copyUnsupported && (
+                <p className="text-right text-xs text-muted-foreground">
+                  This browser doesn't allow copying images directly—long-press the preview or use{" "}
+                  {canShareImage ? "Share image" : "Download"}.
+                </p>
+              )}
             </>
           ) : (
             <p className="rounded-lg border border-dashed border-border bg-muted/30 p-5 text-center text-sm text-muted-foreground">
