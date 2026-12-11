@@ -2,17 +2,27 @@ import type { Cell } from "@/lib/chart-types";
 import { FONTS, formatRank, mix, type ResolvedTheme } from "@/lib/theme";
 
 /**
- * Draws a chart as a shareable image (title, covers in the chart's colours and fonts, the numbered
- * album list and a link back), all in the browser on a canvas. Covers come from Apple's and Deezer's
- * CDNs, which allow CORS; each is requested with an extra query so a cached non-CORS copy of the same
- * URL (from the page's own <img>) can't taint the canvas. A cover that fails to load is drawn as a blank tile.
+ * Draws a chart as a shareable image (Crate badge, title, covers in the chart's colours and fonts,
+ * and optional album/artist labels), all in the browser on a canvas. Covers come from Apple's and
+ * Deezer's CDNs, which allow CORS; each is requested with an extra query so a cached non-CORS copy
+ * of the same URL (from the page's own <img>) can't taint the canvas. A cover that fails to load
+ * is drawn as a blank tile.
  */
 
 const W = 1080; // layout width in CSS pixels; drawn at 2x
 const SCALE = 2;
 const PAD = 64;
 
-type Opts = { cells: Cell[]; title: string; theme: ResolvedTheme; showList: boolean; link?: string | undefined };
+export type ImageLabelMode = "list" | "under" | "none";
+
+type Opts = {
+  cells: Cell[];
+  title: string;
+  theme: ResolvedTheme;
+  showList?: boolean;
+  labelMode?: ImageLabelMode;
+  link?: string | undefined;
+};
 
 function loadCover(art: string): Promise<HTMLImageElement | null> {
   const big = art.replace(/\/\d+x\d+bb\./, "/600x600bb.").replace(/\/\d+x\d+-(\d+-\d+-\d+-\d+\.jpg)$/, "/500x500-$1");
@@ -61,14 +71,17 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 /** Columns for N covers: a roughly square block, at least 2 and at most 10 across. */
 const columnsFor = (n: number) => (n <= 4 ? Math.max(n, 1) : Math.min(10, Math.max(2, Math.ceil(Math.sqrt(n * 1.2)))));
 
-export async function renderChartImage({ cells, title, theme, showList, link }: Opts): Promise<HTMLCanvasElement> {
+export async function renderChartImage({ cells, title, theme, showList = false, labelMode }: Opts): Promise<HTMLCanvasElement> {
+  const mode: ImageLabelMode = labelMode ?? (showList ? "list" : "none");
   const { palette, shape, grid, cover } = theme;
   const display = `"${FONTS[theme.displayFont].family}", ${FONTS[theme.displayFont].fallback}`;
   const body = `"${FONTS[theme.bodyFont].family}", ${FONTS[theme.bodyFont].fallback}`;
+  const logoFont = `"${FONTS["instrument-serif"].family}", ${FONTS["instrument-serif"].fallback}`;
   const heading = theme.titleCase === "upper" ? title.toUpperCase() : title;
   // Make sure the chart's web fonts are ready before measuring text with them.
   await Promise.all([
     document.fonts.load(`72px ${display}`, heading || "Crate").catch(() => {}),
+    document.fonts.load(`italic 24px ${logoFont}`, "Crate").catch(() => {}),
     document.fonts.load(`500 26px ${body}`).catch(() => {}),
     document.fonts.load(`26px ${body}`).catch(() => {}),
   ]);
@@ -80,34 +93,44 @@ export async function renderChartImage({ cells, title, theme, showList, link }: 
   const gap = grid === "mosaic" ? 0 : Math.round(Math.max(theme.gap, 2) * (cols > 6 ? 1 : 1.5));
   const cellW = (inner - gap * (cols - 1)) / cols;
   const polaroid = grid === "polaroid";
-  const cellH = polaroid ? cellW * 1.2 : cellW;
+  const underLabels = mode === "under";
+  const nameSize = Math.round(Math.max(10, Math.min(18, cellW * 0.082)));
+  const artistSize = Math.round(Math.max(9, Math.min(15, cellW * 0.072)));
+  const captionGap = Math.max(6, Math.round(cellW * 0.04));
+  const nameLineH = Math.round(nameSize * 1.25);
+  const artistLineH = Math.round(artistSize * 1.25);
+  const captionH = underLabels && !polaroid ? captionGap + nameLineH + artistLineH + Math.max(4, Math.round(cellW * 0.02)) : 0;
+  const cellH = polaroid ? cellW * (underLabels ? 1.28 : 1.2) : cellW + captionH;
+  const rowGap = underLabels && grid === "mosaic" ? 12 : gap;
   const radius = shape === "circle" ? cellW / 2 : grid === "mosaic" ? 0 : theme.radius * (cellW / 160);
 
   const probe = document.createElement("canvas").getContext("2d")!;
+  // Corner Crate logo sits at the top-left above the title.
+  const logoX = 32;
+  const logoY = 24;
   // Title block
   const titleSize = heading.length > 40 ? 56 : 72;
   probe.font = `${titleSize}px ${display}`;
   const titleLines = heading ? wrap(probe, heading, inner, 3) : [];
   probe.font = `26px ${body}`;
   const tagLines = theme.tagline ? wrap(probe, theme.tagline, inner, 2) : [];
-  let y = PAD;
+  let y = 70;
   const titleTop = y;
   y += titleLines.length * titleSize * 1.05;
   const tagTop = y + (titleLines.length ? 14 : 0);
   if (tagLines.length) y = tagTop + tagLines.length * 34;
-  const gridTop = titleLines.length || tagLines.length ? y + 40 : y;
-  y = gridTop + rows * cellH + (rows - 1) * gap;
+  const gridTop = titleLines.length || tagLines.length ? y + 36 : y;
+  y = gridTop + rows * cellH + (rows - 1) * rowGap;
 
   // Album list: up to 3 columns of 10; past 30 albums the rest are summed up as "+N more".
-  const listed = showList ? cells.flatMap((c, i) => (c && (!theme.list.top || i < theme.list.top) ? [{ c, i }] : [])) : [];
+  const listed = mode === "list" ? cells.flatMap((c, i) => (c && (!theme.list.top || i < theme.list.top) ? [{ c, i }] : [])) : [];
   const shown = listed.slice(0, 30);
   const listCols = shown.length <= 6 ? 1 : shown.length <= 16 ? 2 : 3;
   const perCol = Math.ceil(shown.length / listCols);
   const lineH = listCols === 3 ? 30 : 34;
-  const listTop = y + 48;
+  const listTop = y + 40;
   if (shown.length) y = listTop + perCol * lineH + (listed.length > shown.length ? lineH : 0);
-  const footerTop = y + 48;
-  const H = footerTop + 30 + PAD;
+  const H = y + (shown.length ? 28 : 36);
 
   const canvas = document.createElement("canvas");
   canvas.width = W * SCALE;
@@ -125,6 +148,23 @@ export async function renderChartImage({ cells, title, theme, showList, link }: 
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
+  // Top-left Crate logo badge (disc icon + wordmark)
+  const discR = 10;
+  const discCx = logoX + discR;
+  const discCy = logoY + discR + 2;
+  ctx.save();
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(discCx, discCy, discR, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(discCx, discCy, discR * 0.24, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(discCx, discCy, discR * 0.6, Math.PI * 1.1, Math.PI * 1.45); ctx.stroke();
+  ctx.beginPath(); ctx.arc(discCx, discCy, discR * 0.6, Math.PI * 0.1, Math.PI * 0.45); ctx.stroke();
+  ctx.restore();
+  ctx.font = `italic 24px ${logoFont}`;
+  ctx.fillStyle = mix(palette.fg, palette.bg, 0.2);
+  ctx.fillText("Crate", logoX + discR * 2 + 8, logoY);
+
   // Title and tagline
   ctx.fillStyle = theme.preset === "outrun" ? palette.accent : palette.fg;
   ctx.font = `${titleSize}px ${display}`;
@@ -138,7 +178,7 @@ export async function renderChartImage({ cells, title, theme, showList, link }: 
   const empty = mix(palette.surface, palette.fg, 0.06);
   cells.forEach((c, i) => {
     const x = PAD + (i % cols) * (cellW + gap);
-    const top = gridTop + Math.floor(i / cols) * (cellH + gap);
+    const top = gridTop + Math.floor(i / cols) * (cellH + rowGap);
     let ix = x, iy = top, iw = cellW;
     if (polaroid && c) {
       ctx.save();
@@ -173,10 +213,30 @@ export async function renderChartImage({ cells, title, theme, showList, link }: 
       ctx.fillStyle = palette.bg;
       ctx.beginPath(); ctx.arc(ix + iw / 2, iy + iw / 2, iw * 0.085, 0, Math.PI * 2); ctx.fill();
     }
-    if (polaroid && c) {
+    if (polaroid && c && mode !== "none") {
+      const pNameSize = Math.max(12, cellW * 0.08);
       ctx.fillStyle = "#2d2a26";
-      ctx.font = `${Math.max(12, cellW * 0.08)}px ${display}`;
+      ctx.font = `${pNameSize}px ${display}`;
       ctx.fillText(fit(ctx, c.album.name, iw), ix, iy + iw + cellW * 0.03);
+      if (underLabels) {
+        const pArtistSize = Math.max(10, cellW * 0.062);
+        ctx.fillStyle = "#6b655d";
+        ctx.font = `${pArtistSize}px ${body}`;
+        ctx.fillText(fit(ctx, c.album.artist, iw), ix, iy + iw + cellW * 0.03 + pNameSize * 1.2);
+      }
+    } else if (!polaroid && underLabels && c) {
+      const textPad = grid === "mosaic" ? Math.max(4, Math.round(cellW * 0.03)) : 0;
+      const textMaxW = cellW - textPad * 2;
+      const textX = shape === "circle" ? x + cellW / 2 : x + textPad;
+      const textY = top + cellW + captionGap;
+      ctx.textAlign = shape === "circle" ? "center" : "left";
+      ctx.font = `500 ${nameSize}px ${body}`;
+      ctx.fillStyle = palette.fg;
+      ctx.fillText(fit(ctx, c.album.name, textMaxW), textX, textY);
+      ctx.font = `${artistSize}px ${body}`;
+      ctx.fillStyle = palette.muted;
+      ctx.fillText(fit(ctx, c.album.artist, textMaxW), textX, textY + nameLineH);
+      ctx.textAlign = "left";
     }
   });
 
@@ -212,19 +272,6 @@ export async function renderChartImage({ cells, title, theme, showList, link }: 
     }
   }
 
-  // Footer: link back to the chart
-  ctx.strokeStyle = mix(palette.bg, palette.fg, 0.15);
-  ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(PAD, footerTop - 20); ctx.lineTo(W - PAD, footerTop - 20); ctx.stroke();
-  ctx.font = `italic 28px ${FONTS["instrument-serif"].family}, serif`;
-  ctx.fillStyle = palette.fg;
-  ctx.fillText("Crate", PAD, footerTop);
-  ctx.font = `20px ${body}`;
-  ctx.fillStyle = palette.muted;
-  const linkText = link ? link.replace(/^https?:\/\//, "") : "Make your own album chart";
-  ctx.textAlign = "right";
-  ctx.fillText(fit(ctx, `🎧 ${linkText}`, inner - 120), W - PAD, footerTop + 6);
-  ctx.textAlign = "left";
   return canvas;
 }
 
