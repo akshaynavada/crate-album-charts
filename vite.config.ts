@@ -13,10 +13,24 @@ export default defineConfig(({ command }) => ({
       // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
       server: { entry: "server" },
     }),
-    command === "build" && nitro({ preset: "vercel" }),
+    command === "build" &&
+      nitro({
+        preset: "vercel",
+        vercel: {
+          functions: {
+            runtime: "nodejs22.x",
+          },
+        },
+      }),
     viteReact(),
   ],
   resolve: {
-    dedupe: ["react", "react-dom"],
+    dedupe: [
+      "react",
+      "react-dom",
+      "@tanstack/react-router",
+      "@tanstack/react-start",
+      "@tanstack/router-core",
+    ],
   },
 }));
