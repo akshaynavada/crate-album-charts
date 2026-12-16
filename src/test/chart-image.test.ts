@@ -86,7 +86,7 @@ describe("renderChartImage", () => {
       title: "My 2026",
       theme,
       labelMode: "none",
-      link: "https://crate-album-charts.lovable.app/c/test-id",
+      link: "https://crate-album-charts.example.com/c/test-id",
     });
 
     const crateLogo = fillTextCalls.find((c) => c.text === "Crate");
@@ -95,7 +95,7 @@ describe("renderChartImage", () => {
     expect(titleCall).toBeDefined();
     expect(crateLogo!.y).toBeLessThan(titleCall!.y);
     expect(crateLogo!.x).toBeLessThan(titleCall!.x);
-    expect(fillTextCalls.some((c) => c.text.includes("crate-album-charts.lovable.app"))).toBe(false);
+    expect(fillTextCalls.some((c) => c.text.includes("crate-album-charts.example.com"))).toBe(false);
   });
 
   it("omits album and artist text entirely when labelMode is 'none'", async () => {
