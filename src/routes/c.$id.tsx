@@ -79,7 +79,9 @@ function SharedChart() {
   }, [soundBlocked]);
 
   if (!data) return null;
-  const cells = data.cells.slice(0, chartCount(data));
+  const allCells = data.cells.slice(0, chartCount(data));
+  const lastFilled = allCells.reduce((last, c, i) => (c ? i : last), -1);
+  const cells = lastFilled >= 0 ? allCells.slice(0, lastFilled + 1) : allCells;
   const cellKey = (i: number) => `cell-${i}`;
 
   const hoverStart = (i: number, e: React.PointerEvent) => {
@@ -151,8 +153,8 @@ function SharedChart() {
             </span>
           </button>
         </div>
-        <div className={`mt-4 flex flex-col gap-10 [@media(hover:none)]:mt-8 ${data.showNames && theme.list.pos === "side" ? "lg:flex-row lg:items-start" : ""}`}>
-          <div className="crate-grid grid min-w-0 flex-1">
+        <div className={`mt-4 flex flex-col gap-6 lg:gap-10 [@media(hover:none)]:mt-8 ${data.showNames && theme.list.pos === "side" ? "lg:flex-row lg:items-start" : ""}`}>
+          <div className="crate-grid grid min-w-0 lg:flex-1">
             {cells.map((c, i) => {
               const isPlaying = player.playing === cellKey(i);
               const isLoading = player.loading === cellKey(i);
