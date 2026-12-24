@@ -2,7 +2,7 @@ import type { Cell } from "@/lib/chart-types";
 import { FONTS, formatRank, mix, type ResolvedTheme } from "@/lib/theme";
 
 /**
- * Draws a chart as a shareable image (Crate badge, title, covers in the chart's colours and fonts,
+ * Draws a chart as a shareable image (title, covers in the chart's colours and fonts,
  * and optional album/artist labels), all in the browser on a canvas. Covers come from Apple's and
  * Deezer's CDNs, which allow CORS; each is requested with an extra query so a cached non-CORS copy
  * of the same URL (from the page's own <img>) can't taint the canvas. A cover that fails to load
@@ -76,12 +76,10 @@ export async function renderChartImage({ cells, title, theme, showList = false, 
   const { palette, shape, grid, cover } = theme;
   const display = `"${FONTS[theme.displayFont].family}", ${FONTS[theme.displayFont].fallback}`;
   const body = `"${FONTS[theme.bodyFont].family}", ${FONTS[theme.bodyFont].fallback}`;
-  const logoFont = `"${FONTS["instrument-serif"].family}", ${FONTS["instrument-serif"].fallback}`;
   const heading = theme.titleCase === "upper" ? title.toUpperCase() : title;
   // Make sure the chart's web fonts are ready before measuring text with them.
   await Promise.all([
-    document.fonts.load(`72px ${display}`, heading || "Crate").catch(() => {}),
-    document.fonts.load(`italic 24px ${logoFont}`, "Crate").catch(() => {}),
+    document.fonts.load(`72px ${display}`, heading || "A").catch(() => {}),
     document.fonts.load(`500 26px ${body}`).catch(() => {}),
     document.fonts.load(`26px ${body}`).catch(() => {}),
   ]);
@@ -105,16 +103,13 @@ export async function renderChartImage({ cells, title, theme, showList = false, 
   const radius = shape === "circle" ? cellW / 2 : grid === "mosaic" ? 0 : theme.radius * (cellW / 160);
 
   const probe = document.createElement("canvas").getContext("2d")!;
-  // Corner Crate logo sits at the top-left above the title.
-  const logoX = 32;
-  const logoY = 24;
   // Title block
   const titleSize = heading.length > 40 ? 56 : 72;
   probe.font = `${titleSize}px ${display}`;
   const titleLines = heading ? wrap(probe, heading, inner, 3) : [];
   probe.font = `26px ${body}`;
   const tagLines = theme.tagline ? wrap(probe, theme.tagline, inner, 2) : [];
-  let y = 70;
+  let y = PAD;
   const titleTop = y;
   y += titleLines.length * titleSize * 1.05;
   const tagTop = y + (titleLines.length ? 14 : 0);
@@ -147,23 +142,6 @@ export async function renderChartImage({ cells, title, theme, showList = false, 
   glow.addColorStop(1, `${palette.accent}00`);
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
-
-  // Top-left Crate logo badge (disc icon + wordmark)
-  const discR = 10;
-  const discCx = logoX + discR;
-  const discCy = logoY + discR + 2;
-  ctx.save();
-  ctx.strokeStyle = palette.accent;
-  ctx.lineWidth = 1.8;
-  ctx.lineCap = "round";
-  ctx.beginPath(); ctx.arc(discCx, discCy, discR, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(discCx, discCy, discR * 0.24, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(discCx, discCy, discR * 0.6, Math.PI * 1.1, Math.PI * 1.45); ctx.stroke();
-  ctx.beginPath(); ctx.arc(discCx, discCy, discR * 0.6, Math.PI * 0.1, Math.PI * 0.45); ctx.stroke();
-  ctx.restore();
-  ctx.font = `italic 24px ${logoFont}`;
-  ctx.fillStyle = mix(palette.fg, palette.bg, 0.2);
-  ctx.fillText("Crate", logoX + discR * 2 + 8, logoY);
 
   // Title and tagline
   ctx.fillStyle = theme.preset === "outrun" ? palette.accent : palette.fg;

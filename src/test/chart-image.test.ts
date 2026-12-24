@@ -77,7 +77,7 @@ describe("renderChartImage", () => {
     vi.unstubAllGlobals();
   });
 
-  it("places the Crate logo at the top-left above the title and omits the bottom link", async () => {
+  it("omits the Crate logo and the bottom link while rendering the title", async () => {
     const { fillTextCalls } = mockCanvasEnvironment();
     const theme = resolveTheme(DEFAULT_THEME);
 
@@ -89,12 +89,9 @@ describe("renderChartImage", () => {
       link: "https://crate-album-charts.example.com/c/test-id",
     });
 
-    const crateLogo = fillTextCalls.find((c) => c.text === "Crate");
     const titleCall = fillTextCalls.find((c) => c.text === "My 2026");
-    expect(crateLogo).toBeDefined();
     expect(titleCall).toBeDefined();
-    expect(crateLogo!.y).toBeLessThan(titleCall!.y);
-    expect(crateLogo!.x).toBeLessThan(titleCall!.x);
+    expect(fillTextCalls.some((c) => c.text === "Crate")).toBe(false);
     expect(fillTextCalls.some((c) => c.text.includes("crate-album-charts.example.com"))).toBe(false);
   });
 

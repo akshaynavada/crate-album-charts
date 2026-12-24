@@ -135,7 +135,7 @@ function SharedChart() {
       <header className="mx-auto flex max-w-[2000px] items-center justify-between gap-3 px-4 pt-6 md:px-8 2xl:px-12">
         <Link to="/" className="flex items-center gap-2"><Disc3 className="h-6 w-6" /><span className="font-display text-2xl italic">Crate</span></Link>
         <Link to="/" className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-          <Plus className="h-4 w-4" />Make your own crate
+          <Plus className="h-4 w-4" />Create your own chart
         </Link>
       </header>
       <main className="mx-auto max-w-[2000px] px-4 py-8 md:px-8 2xl:px-12">
