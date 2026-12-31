@@ -1,6 +1,6 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
-import { Disc3, Loader2, Play, Plus, Volume2, VolumeX } from "lucide-react";
+import { Loader2, Play, Plus, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlbumModal } from "@/components/AlbumModal";
 import { getChart } from "@/lib/charts.functions";
@@ -132,8 +132,7 @@ function SharedChart() {
 
   return (
     <ThemeScope theme={theme} className="min-h-screen">
-      <header className="mx-auto flex max-w-[2000px] items-center justify-between gap-3 px-4 pt-6 md:px-8 2xl:px-12">
-        <Link to="/" className="flex items-center gap-2"><Disc3 className="h-6 w-6" /><span className="font-display text-2xl italic">Crate</span></Link>
+      <header className="mx-auto flex max-w-[2000px] items-center justify-end gap-3 px-4 pt-6 md:px-8 2xl:px-12">
         <Link to="/" className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           <Plus className="h-4 w-4" />Create your own chart
         </Link>
